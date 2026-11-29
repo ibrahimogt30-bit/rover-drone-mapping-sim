@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# İKA + İHA simülasyonu. Kullanım: ./baslat.sh [--penceresiz] [--arayuzsuz] [--batarya mAh] [--bekle]
+# Ctrl+C her şeyi kapatır.
+K="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; cd "$K" || exit 1
+PENCERE=1 ARAYUZ=1 BAT=4000 ROVER_BEKLE=0
+while [ $# -gt 0 ]; do case "$1" in
+  --penceresiz) PENCERE=0;; --arayuzsuz) ARAYUZ=0;; --batarya) BAT="$2"; shift;;
+  --bekle) ROVER_BEKLE=1;; *) echo "Bilinmeyen seçenek: $1"; exit 2;; esac; shift; done
+if ss -lun | grep -qE ':(9002|9012|14561|14562) '; then echo "Başka bir simülasyon açık. Önce onu kapat."; exit 1; fi
+source /opt/ros/jazzy/setup.bash
+export GZ_VERSION=harmonic ROVER_BEKLE
+export GZ_SIM_RESOURCE_PATH="$K/models:$HOME/ardupilot_gazebo/models" GZ_SIM_SYSTEM_PLUGIN_PATH="$HOME/ardupilot_gazebo/build"
+export __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia
+PY="$K/.venv/bin/python"; R="$K/run"; mkdir -p "$R/dron" "$R/rover"
+PIDLER=()
+kapat() { trap - EXIT INT TERM; for p in "${PIDLER[@]}"; do kill -TERM -- "-$p" 2>/dev/null; done; sleep 2
+          for p in "${PIDLER[@]}"; do kill -KILL -- "-$p" 2>/dev/null; done; }
+trap kapat EXIT; trap 'exit 0' INT TERM
+ac() { local log="$1"; shift; setsid "$@" >"$R/$log" 2>&1 </dev/null & PIDLER+=($!); }
+
+[ -f worlds/arazi.sdf ] || "$PY" -m ika_iha.dunya_uret
+if [ $PENCERE = 1 ]; then ac gz.log gz sim -r -v2 worlds/arazi.sdf; else ac gz.log gz sim -s -r -v2 --headless-rendering worlds/arazi.sdf; fi
+for _ in $(seq 60); do ss -lun | grep -q ':9012 ' && break; sleep 1; done
+ss -lun | grep -q ':9012 ' || { tail "$R/gz.log"; echo "Gazebo açılmadı"; exit 1; }
+
+EV="$("$PY" -c 'from ika_iha import ayar as a; print(f"{a.ENLEM0},{a.BOYLAM0},{a.YUKSEKLIK0},0")')"
+AP="$HOME/ardupilot"; DP="$AP/Tools/autotest/default_params"
+printf "BATT_CAPACITY %s\n" "$BAT" > "$R/batarya.parm"
+mkdir -p "$R/dron/scripts"; cp scripts/*.lua "$R/dron/scripts/"
+(cd "$R/dron"; exec setsid "$AP/build/sitl/bin/arducopter" -w --model JSON --home "$EV" -I0 --sysid 1 \
+  --defaults "$DP/copter.parm,$K/params/dron.parm,$R/batarya.parm" \
+  --serial0 udpclient:127.0.0.1:14561 --serial1 udpclient:127.0.0.1:14550) >"$R/dron.log" 2>&1 </dev/null & PIDLER+=($!)
+(cd "$R/rover"; exec setsid "$AP/build/sitl/bin/ardurover" -w --model JSON --home "$EV" -I1 --sysid 2 \
+  --defaults "$DP/rover.parm,$K/params/rover.parm" \
+  --serial0 udpclient:127.0.0.1:14562 --serial1 udpclient:127.0.0.1:14550) >"$R/rover.log" 2>&1 </dev/null & PIDLER+=($!)
+
+ac kopru.log ros2 run ros_gz_bridge parameter_bridge \
+  /dron/kamera@sensor_msgs/msg/Image[gz.msgs.Image /dron/derinlik@sensor_msgs/msg/Image[gz.msgs.Image \
+  /clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock \
+  /platform/ayir@std_msgs/msg/Empty]gz.msgs.Empty /platform/kilitle@std_msgs/msg/Empty]gz.msgs.Empty
+if [ -f ika_iha/gorev_dugumu.py ]; then
+  ac algi.log "$PY" -u -m ika_iha.algi_dugumu
+  ac rover_dugumu.log "$PY" -u -m ika_iha.rover_dugumu
+  ac gorev.log "$PY" -u -m ika_iha.gorev_dugumu
+fi
+if [ $ARAYUZ = 1 ] && [ -f lgc/lgc.py ]; then ac lgc.log "$PY" -u lgc/lgc.py --sim; fi
+echo "Hazır. Kapatmak için Ctrl+C. Kayıtlar: run/"
+wait "${PIDLER[0]}"
