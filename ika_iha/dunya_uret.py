@@ -23,13 +23,13 @@ def engeller(tohum=7):
     """[(tür, x, y, yarıçap, boy)]"""
     r = random.Random(tohum)
     liste = []
-    while len(liste) < 34:
+    while len(liste) < 48:
         x, y = r.uniform(-27, 27), r.uniform(-27, 27)
         if math.hypot(x - A.BASLANGIC[0], y - A.BASLANGIC[1]) < 6:
             continue
         if math.hypot(x - 22, y - 22) < 4:      # varsayılan hedef çevresi açık
             continue
-        tur = r.choice(["kaya", "kaya", "agac"])
+        tur = r.choice(["kaya", "agac", "agac", "agac"])
         yc = r.uniform(0.6, 1.5) if tur == "kaya" else r.uniform(1.0, 1.5)
         if all(math.hypot(x - e[1], y - e[2]) > yc + e[3] + 2.6 for e in liste):
             liste.append((tur, x, y, yc, r.uniform(0.7, 1.4) if tur == "kaya" else r.uniform(2.5, 4.0)))
@@ -39,6 +39,26 @@ def engeller(tohum=7):
         if not any(math.hypot(x - e[1], y - e[2]) < e[3] + 0.5 for e in liste):
             liste.append(("kaya", x, y, 1.0, 1.2))
     return liste
+
+
+def cevre_agaclari(tohum=11):
+    """Haritalanan alanın dışındaki orman: yalnız görsel, [(x, y, taç yarıçapı, boy)]."""
+    r = random.Random(tohum)
+    liste = []
+    for _ in range(4000):
+        x, y = r.uniform(-39, 39), r.uniform(-39, 39)
+        if max(abs(x), abs(y)) > 33 and all(math.hypot(x - a[0], y - a[1]) > 2.6 for a in liste):
+            liste.append((x, y, r.uniform(1.2, 1.9), r.uniform(4.0, 6.5)))
+    return liste
+
+
+def tac(yc, boy):
+    """Çarpışmasız üst yapraklar."""
+    v = ""
+    for i, (dz, k, yesil) in enumerate(((.45, .75, .34), (.95, .45, .42))):
+        v += (f"<visual name='y{i}'><pose>0 0 {boy - yc*.4 + dz*yc:.3f} 0 0 0</pose><geometry><sphere><radius>{k*yc:.3f}</radius>"
+              f"</sphere></geometry>{renk(.09, yesil, .1)}</visual>")
+    return v
 
 
 def arazi_obj(yol):
@@ -167,8 +187,13 @@ def dunya_sdf():
             g = f"<pose>0 0 {boy/2-.3} 0 0 0</pose><geometry><cylinder><radius>.2</radius><length>{boy}</length></cylinder></geometry>"
             t = f"<pose>0 0 {boy-yc*.4} 0 0 0</pose><geometry><sphere><radius>{yc}</radius></sphere></geometry>"
             m = (f"<collision name='c'>{g}</collision><visual name='v'>{g}{renk(.35,.22,.1)}</visual>"
-                 f"<collision name='ct'>{t}</collision><visual name='vt'>{t}{renk(.1,.4,.12)}</visual>")
+                 f"<collision name='ct'>{t}</collision><visual name='vt'>{t}{renk(.1,.4,.12)}</visual>{tac(yc, boy)}")
         ic += f"<model name='engel_{i}'><static>1</static><pose>{x:.3f} {y:.3f} {z:.3f} 0 0 0</pose><link name='l'>{m}</link></model>\n"
+    for i, (x, y, yc, boy) in enumerate(cevre_agaclari()):
+        z = float(yukseklik(np.float64(x), np.float64(y)))
+        ic += (f"<model name='orman_{i}'><static>1</static><pose>{x:.2f} {y:.2f} {z:.2f} 0 0 0</pose><link name='l'>"
+               f"<visual name='v'><pose>0 0 {boy/2-.3:.2f} 0 0 0</pose><geometry><cylinder><radius>.22</radius><length>{boy:.2f}</length></cylinder></geometry>{renk(.35,.22,.1)}</visual>"
+               f"<visual name='vt'><pose>0 0 {boy-yc*.4:.2f} 0 0 0</pose><geometry><sphere><radius>{yc:.2f}</radius></sphere></geometry>{renk(.1,.38,.12)}</visual>{tac(yc, boy)}</link></model>\n")
     bx, by = A.BASLANGIC
     z0 = float(yukseklik(np.float64(bx), np.float64(by)))
     return f"""<?xml version="1.0"?><sdf version="1.9"><world name="arazi">

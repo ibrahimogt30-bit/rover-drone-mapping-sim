@@ -1,5 +1,5 @@
 """Ortak sabitler. Yerel çerçeve: ENU, merkez dünya başlangıcı (Gazebo ile aynı)."""
-ENLEM0, BOYLAM0, YUKSEKLIK0 = 37.8746, 32.4932, 1000.0
+ENLEM0, BOYLAM0, YUKSEKLIK0 = 36.2133333, -96.0048611, 230.0   # 36°12'48.0"N 96°00'17.5"W
 ALAN = 30.0            # haritalanacak kare: [-ALAN, ALAN] m
 HUCRE = 0.5            # ızgara çözünürlüğü (m)
 BASLANGIC = (-22.0, -22.0)

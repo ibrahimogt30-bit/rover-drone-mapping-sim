@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# İKA + İHA simülasyonu. Kullanım: ./baslat.sh [--penceresiz] [--arayuzsuz] [--batarya mAh] [--bekle]
+# İKA + İHA simülasyonu. Kullanım: ./baslat.sh [--penceresiz] [--arayuzsuz] [--batarya mAh] [--bekle] [--sitlsiz]
 # Ctrl+C her şeyi kapatır.
 K="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; cd "$K" || exit 1
-PENCERE=1 ARAYUZ=1 BAT=4000 ROVER_BEKLE=0
+PENCERE=1 ARAYUZ=1 BAT=4000 ROVER_BEKLE=0 SITL=1
 while [ $# -gt 0 ]; do case "$1" in
   --penceresiz) PENCERE=0;; --arayuzsuz) ARAYUZ=0;; --batarya) BAT="$2"; shift;;
-  --bekle) ROVER_BEKLE=1;; *) echo "Bilinmeyen seçenek: $1"; exit 2;; esac; shift; done
+  --bekle) ROVER_BEKLE=1;; --sitlsiz) SITL=0;; *) echo "Bilinmeyen seçenek: $1"; exit 2;; esac; shift; done
 if ss -lun | grep -qE ':(9002|9012|14561|14562) '; then echo "Başka bir simülasyon açık. Önce onu kapat."; exit 1; fi
 source /opt/ros/jazzy/setup.bash
 export GZ_VERSION=harmonic ROVER_BEKLE
@@ -29,10 +29,12 @@ printf "BATT_CAPACITY %s\n" "$BAT" > "$R/batarya.parm"
 mkdir -p "$R/dron/scripts"; cp scripts/*.lua "$R/dron/scripts/"
 (cd "$R/dron"; exec setsid "$AP/build/sitl/bin/arducopter" -w --model JSON --home "$EV" -I0 --sysid 1 \
   --defaults "$DP/copter.parm,$K/params/dron.parm,$R/batarya.parm" \
-  --serial0 udpclient:127.0.0.1:14561 --serial1 udpclient:127.0.0.1:14550) >"$R/dron.log" 2>&1 </dev/null & PIDLER+=($!)
+  --serial0 udpclient:127.0.0.1:14561 --serial1 udpclient:127.0.0.1:14550 \
+  --serial2 udpclient:127.0.0.1:14571) >"$R/dron.log" 2>&1 </dev/null & PIDLER+=($!)
 (cd "$R/rover"; exec setsid "$AP/build/sitl/bin/ardurover" -w --model JSON --home "$EV" -I1 --sysid 2 \
   --defaults "$DP/rover.parm,$K/params/rover.parm" \
-  --serial0 udpclient:127.0.0.1:14562 --serial1 udpclient:127.0.0.1:14550) >"$R/rover.log" 2>&1 </dev/null & PIDLER+=($!)
+  --serial0 udpclient:127.0.0.1:14562 --serial1 udpclient:127.0.0.1:14550 \
+  --serial2 udpclient:127.0.0.1:14572) >"$R/rover.log" 2>&1 </dev/null & PIDLER+=($!)
 
 ac kopru.log ros2 run ros_gz_bridge parameter_bridge \
   /dron/kamera@sensor_msgs/msg/Image[gz.msgs.Image /dron/derinlik@sensor_msgs/msg/Image[gz.msgs.Image \
@@ -44,5 +46,13 @@ if [ -f ika_iha/gorev_dugumu.py ]; then
   ac gorev.log "$PY" -u -m ika_iha.gorev_dugumu
 fi
 if [ $ARAYUZ = 1 ] && [ -f lgc/lgc.py ]; then ac lgc.log "$PY" -u lgc/lgc.py --sim; fi
+if [ $PENCERE = 1 ] && [ $SITL = 1 ]; then       # otopilot başına bir MAVProxy ucu
+  MP="$HOME/venv-ardupilot/bin/mavproxy.py"
+  ac sitl_dron.log xterm -T "SITL - Dron (ArduCopter)" -fa Monospace -fs 10 -bg '#111418' -fg '#dfe6ee' \
+    -e "$MP" --master udpin:127.0.0.1:14571 --state-basedir "$R" --logfile dron_mavproxy.tlog --streamrate 2
+  ac sitl_rover.log xterm -T "SITL - Rover (ArduRover)" -fa Monospace -fs 10 -bg '#111418' -fg '#dfe6ee' \
+    -e "$MP" --master udpin:127.0.0.1:14572 --state-basedir "$R" --logfile rover_mavproxy.tlog --streamrate 2
+fi
+if [ $PENCERE = 1 ]; then ac pencere.log /usr/bin/python3 scripts/pencere_diz.py; fi
 echo "Hazır. Kapatmak için Ctrl+C. Kayıtlar: run/"
 wait "${PIDLER[0]}"

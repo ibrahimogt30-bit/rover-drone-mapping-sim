@@ -10,7 +10,9 @@ haritalar ve haritayı rover'a gönderir. Rover haritadan rota çıkarır. Harit
 ~/ika-iha-sim/baslat.sh
 ```
 
-Gazebo, iki ArduPilot SITL, ROS 2 düğümleri ve LGC birlikte açılır. Ctrl+C hepsini kapatır.
+Gazebo, iki ArduPilot SITL (her birine bir MAVProxy penceresi), ROS 2 düğümleri ve LGC birlikte açılır,
+pencereler ekranlara dizilir. Konum: 36°12'48.0"N 96°00'17.5"W (`ayar.py`; değiştirince
+`python -m ika_iha.dunya_uret` ile dünyayı yeniden üret). Ctrl+C hepsini kapatır.
 İki araç hazır olunca (yaklaşık 30 s) **Görev** sekmesinde haritaya tıklayıp hedef seç, **GÖREVİ BAŞLAT**'a bas.
 
 | Seçenek | Etkisi |
@@ -18,6 +20,7 @@ Gazebo, iki ArduPilot SITL, ROS 2 düğümleri ve LGC birlikte açılır. Ctrl+C
 | `--penceresiz` | Gazebo penceresi açılmaz (daha hafif) |
 | `--arayuzsuz` | LGC açılmaz (QGroundControl kullanacaksan) |
 | `--batarya 1000` | Dron bataryası (mAh); düşük değer erken dönüş ve şarjı dener |
+| `--sitlsiz` | SITL (MAVProxy) pencereleri açılmaz |
 | `--bekle` | Rover haritalama bitene kadar yerinde bekler; yoksa haritalanan kısımda ilerler |
 
 QGroundControl: `--arayuzsuz` ile aç, QGC'yi başlat. İkisi aynı portu (UDP 14550) kullandığından LGC ile
