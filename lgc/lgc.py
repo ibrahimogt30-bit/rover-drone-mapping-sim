@@ -32,6 +32,7 @@ from pymavlink import mavutil
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gorev_sekmesi import GorevSekmesi
+from kamera import KameraKutusu
 
 try:
     from serial.tools import list_ports
@@ -1783,6 +1784,8 @@ class YerIstasyonu(QMainWindow):
 
         self.grafik_sayfasi = GrafikSayfasi()
         self.gorev_sayfasi = GorevSekmesi(self.log)
+        if self.gorev_sayfasi.kopru:
+            self.ucus_kamera = KameraKutusu(getattr(self.harita, "web", self.harita), self.gorev_sayfasi.kopru, "sol_alt")
         self.sekmeler.addTab(self.gorev_sayfasi, "🗺  Görev")
         self.sekmeler.addTab(ucus_sayfasi, "✈  Uçuş")
         self.sekmeler.addTab(self.grafik_sayfasi, "📈  Grafikler")

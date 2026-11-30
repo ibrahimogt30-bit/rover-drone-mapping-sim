@@ -143,3 +143,24 @@ def test_hizalama_yeni_engeli_silmez():
     Z = np.where(np.hypot(X - 3, Y - 3) < 1, 1.2, 0.0) + 0.5
     g.ekle(np.c_[X.ravel(), Y.ravel(), Z.ravel()], hizala=True)
     assert g.engel()[g.hucre(3, 3)] and not g.engel()[g.hucre(-5, -5)]
+
+
+def test_rover_yolda_baslar_giriste_icerde():
+    assert not A.icerde(*A.BASLANGIC) and A.icerde(*A.GIRIS)
+    assert not A.icerde(-28, 0) and A.icerde(-24.5, 0)
+
+
+def test_giris_yolu_acik_ve_duz():
+    from ika_iha.dunya_uret import engeller, yukseklik
+    xs = np.linspace(A.BASLANGIC[0], A.GIRIS[0], 80)
+    assert np.ptp(yukseklik(xs, np.full_like(xs, A.GIRIS[1]))) < 0.05
+    assert min(A.yola_uzaklik(e[1], e[2]) - e[3] for e in engeller()) > 3
+
+
+def test_tarama_seritleri_sik_ve_alani_kaplar():
+    from ika_iha.gorev_dugumu import serpantin
+    n = serpantin()
+    ys = sorted({y for _, y in n})
+    assert len(ys) == 11 and max(np.diff(ys)) <= 5.01 and ys[0] == -25 and ys[-1] == 25
+    assert all(a[0] != b[0] or a[1] != b[1] for a, b in zip(n, n[1:]))
+    assert all(y1 == y2 for (_, y1), (_, y2) in zip(n[::2], n[1::2]))      # şeritler düz

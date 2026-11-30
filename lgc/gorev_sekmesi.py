@@ -12,12 +12,15 @@ try:
     from rclpy.signals import SignalHandlerOptions
     from rclpy.qos import QoSProfile, DurabilityPolicy
     from nav_msgs.msg import OccupancyGrid, Path
+    from rclpy.qos import qos_profile_sensor_data
+    from sensor_msgs.msg import Image
     from std_msgs.msg import String
     ROS_VAR = True
 except ImportError:
     ROS_VAR = False
+from kamera import KAYNAKLAR, KameraKutusu
 
-DURUMLAR = {"BEKLE": "Beklemede", "HAZIRLIK": "Hazırlık", "KALKIS": "Kalkış", "TARAMA": "Haritalama",
+DURUMLAR = {"BEKLE": "Beklemede", "YOL": "Araziye gidiş", "HAZIRLIK": "Hazırlık", "KALKIS": "Kalkış", "TARAMA": "Haritalama",
             "DONUS": "Rover'a dönüş", "INIS": "Platforma iniş", "TEMAS": "Temas ve kilit", "SARJ": "Şarj",
             "ROVER_GIDIYOR": "Rover hedefe gidiyor", "TAMAM": "Tamamlandı", "HATA": "Hata"}
 BOSTA = ("BEKLE", "TAMAM", "HATA")
@@ -27,11 +30,18 @@ class RosKopru(QThread):
     durum = pyqtSignal(dict)
     harita = pyqtSignal(object, float)
     rota = pyqtSignal(list)
+    kamera = pyqtSignal(QImage)
+    kamera_secildi = pyqtSignal(str)
 
     def __init__(self):
         super().__init__()
         self.calisiyor = True
         self.yayin = None
+        self.kamera_istenen = "renkli"
+
+    def kamera_sec(self, k):
+        self.kamera_istenen = k
+        self.kamera_secildi.emit(k)
 
     def run(self):
         rclpy.init(signal_handler_options=SignalHandlerOptions.NO)   # kapanışı Qt yönetsin
@@ -42,7 +52,13 @@ class RosKopru(QThread):
         n.create_subscription(Path, "/rota", lambda m: self.rota.emit(
             [(p.pose.position.x, p.pose.position.y) for p in m.poses]), kalici)
         self.yayin = n.create_publisher(String, "/gorev/komut", 10)
+        abone, acik = None, None
         while self.calisiyor and rclpy.ok():
+            if self.kamera_istenen != acik:         # yalnız seçili kamera dinlenir
+                if abone is not None:
+                    n.destroy_subscription(abone)
+                acik = self.kamera_istenen
+                abone = n.create_subscription(Image, KAYNAKLAR[acik][1], lambda m, k=acik: self._kare(m, k), qos_profile_sensor_data)
             rclpy.spin_once(n, timeout_sec=0.2)
         self.yayin = None
         n.destroy_node()
@@ -53,6 +69,19 @@ class RosKopru(QThread):
             self.durum.emit(json.loads(m.data))
         except ValueError:
             pass
+
+    def _kare(self, m, k):
+        if k != self.kamera_istenen:
+            return
+        a = np.frombuffer(m.data, np.uint8).reshape(m.height, m.step)
+        if m.encoding == "rgb8":
+            r = QImage(a.data, m.width, m.height, m.step, QImage.Format_RGB888).copy()
+        elif m.encoding in ("mono8", "8UC1"):
+            a = np.ascontiguousarray(a[::2, ::2])
+            r = QImage(a.data, a.shape[1], a.shape[0], a.shape[1], QImage.Format_Grayscale8).copy()
+        else:
+            return
+        self.kamera.emit(r)
 
     def _harita(self, m):
         a = np.array(m.data, np.int8).reshape(m.info.height, m.info.width)
@@ -74,7 +103,8 @@ class GorevHaritasi(QWidget):
         self.setCursor(Qt.CrossCursor)
         self.alan, self.izgara, self.resim = 30.0, None, None
         self.rota, self.dron, self.rover = [], None, None
-        self.hedef = self.aday = None
+        self.hedef = self.aday = self.yol = None
+        self.tarama, self.tarama_sira = [], 0
         self.izler = {"dron": [], "rover": []}
 
     def harita_al(self, a, alan):
@@ -105,7 +135,7 @@ class GorevHaritasi(QWidget):
 
     def _olcek(self):
         k = min(self.width(), self.height()) - 16
-        return k / (2 * self.alan), (self.width() - k) / 2, (self.height() - k) / 2, k
+        return k / (2 * self.alan), self.width() - k - 8, (self.height() - k) / 2, k      # sağa yaslı: sol boşluk yol ve kamera için
 
     def px(self, x, y):
         o, sx, sy, _ = self._olcek()
@@ -135,11 +165,16 @@ class GorevHaritasi(QWidget):
             p.drawText(self.px(m, -self.alan) + QPointF(2, -3), f"{m} m")
         p.setPen(QPen(QColor(255, 255, 255, 120), 1))
         p.drawRect(kare)
-        p.setClipRect(kare)
+        if self.yol:
+            p.setPen(QPen(QColor(190, 160, 110, 160), max(4, 3 * o), Qt.SolidLine, Qt.FlatCap))
+            p.drawLine(self.px(*self.yol[0]), self.px(-self.alan, self.yol[1][1]))
         for ad, renk in (("dron", "#ff6b6b"), ("rover", "#ffb74d")):
             if len(self.izler[ad]) > 1:
                 p.setPen(QPen(QColor(renk), 1.5, Qt.DotLine))
                 p.drawPolyline(QPolygonF([self.px(*q) for q in self.izler[ad]]))
+        for i in range(len(self.tarama) - 1):        # tarama şeritleri: uçulan parlak, kalan soluk
+            p.setPen(QPen(QColor(120, 200, 255, 150 if i + 1 < self.tarama_sira else 55), 1, Qt.DashLine))
+            p.drawLine(self.px(*self.tarama[i]), self.px(*self.tarama[i + 1]))
         if len(self.rota) > 1:
             p.setPen(QPen(QColor("#00e5ff"), 3))
             p.drawPolyline(QPolygonF([self.px(*q) for q in self.rota]))
@@ -232,6 +267,7 @@ class GorevSekmesi(QWidget):
             self.kopru.harita.connect(self.harita.harita_al)
             self.kopru.rota.connect(self.rota_al)
             self.kopru.start()
+            self.kamera = KameraKutusu(self.harita, self.kopru, "sol_ust")
         else:
             self.et["mesaj"].setText("ROS 2 ortamı yok. LGC'yi baslat.sh ile aç.")
         self.zaman = QTimer(self)
@@ -279,7 +315,7 @@ class GorevSekmesi(QWidget):
         self.harita.aday = None
 
     def baslat(self):
-        if QMessageBox.question(self, "Görevi başlat", "Dron rover'ın üstünden kalkacak ve haritalama başlayacak.\n"
+        if QMessageBox.question(self, "Görevi başlat", "Rover araziye girecek, durunca dron kalkıp haritalamaya başlayacak.\n"
                                 "Emin misin?") == QMessageBox.Yes:
             self.hedefle_gonder("baslat")
 
@@ -303,6 +339,8 @@ class GorevSekmesi(QWidget):
             self.harita.konum_al("rover", (r[0], r[1], r[3]))
         e["platform"].setText("Dron kilitli" if d["kilitli"] else "Boş")
         self.harita.hedef = d["hedef"]
+        self.harita.yol = d.get("yol")
+        self.harita.tarama, self.harita.tarama_sira = d.get("tarama_yolu", []), d["tarama"][0]
         e["hedef"].setText("—" if not d["hedef"] else f"{d['hedef'][0]:.1f}, {d['hedef'][1]:.1f} m")
         self.kapsama.setValue(int(round(d["kapsama"] * 100)))
         self.harita.update()

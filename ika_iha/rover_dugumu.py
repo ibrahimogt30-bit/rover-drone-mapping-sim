@@ -58,7 +58,7 @@ class Rover(Node):
         self.a = Arac("rover", A.ROVER_PORT, A.ROVER_SYSID, lambda s: self.get_logger().info(s))
         self.g = None
         self.hedef = None
-        self.emir = "dur"            # dur | kesif | hedef
+        self.emir = "dur"            # dur | yol | kesif | hedef
         self.durum = "BEKLIYOR"
         self.rota, self.parca, self.plan_z = None, 0, 0.0
         self.kesif_hedef = None
@@ -129,6 +129,8 @@ class Rover(Node):
         if not a.hazir:
             self.durum = "BAGLANTI_YOK"
             return
+        if self.emir == "yol":
+            return self.yolda()
         if self.emir == "dur" or self.hedef is None:
             self.dur()
             self.durum = "DURUYOR"
@@ -158,9 +160,29 @@ class Rover(Node):
         if not a.arm:
             a.arm_iste()
             return
-        p, self.parca = havuc(self.rota, a.x, a.y, self.parca, 2.0)
-        a.git(*p, a.z)
-        self.durum = "ILERLIYOR"
+        self.surdur("ILERLIYOR")
+
+    def surdur(self, durum):
+        p, self.parca = havuc(self.rota, self.a.x, self.a.y, self.parca, 2.0)
+        self.a.git(*p, self.a.z)
+        self.durum = durum
+
+    def yolda(self):
+        """Haritasız, bilinen giriş yolunu izler."""
+        a = self.a
+        if math.dist((a.x, a.y), A.GIRIS) < 0.8:
+            self.dur()
+            self.durum = "GIRISTE"
+            return
+        if not self.rota:
+            self.rota, self.parca = [A.BASLANGIC, A.GIRIS], 0
+            self.rota_yay()
+        if a.mod != "GUIDED":
+            a.mod_iste("GUIDED")
+        if not a.arm:
+            a.arm_iste()
+            return
+        self.surdur("YOLDA")
 
 
 def main():

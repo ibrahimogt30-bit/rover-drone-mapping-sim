@@ -2,10 +2,28 @@
 ENLEM0, BOYLAM0, YUKSEKLIK0 = 36.2133333, -96.0048611, 230.0   # 36°12'48.0"N 96°00'17.5"W
 ALAN = 30.0            # haritalanacak kare: [-ALAN, ALAN] m
 HUCRE = 0.5            # ızgara çözünürlüğü (m)
-BASLANGIC = (-22.0, -22.0)
+BASLANGIC = (-45.0, -22.0)     # rover arazinin dışında, yolun başında
+GIRIS = (-23.0, -22.0)         # yolun arazi içindeki ucu
+GIRIS_PAY = 5.0                # sınırdan bu kadar içeri girince dron kalkar (m)
+
+
+def icerde(x, y):
+    """Rover haritalanacak araziye girdi mi?"""
+    return max(abs(x), abs(y)) < ALAN - GIRIS_PAY
+
+
+def yola_uzaklik(x, y):
+    """Giriş yoluna (BASLANGIC-GIRIS doğrusu) uzaklık; sayı ya da dizi."""
+    import numpy as np
+    (ax, ay), (bx, by) = BASLANGIC, GIRIS
+    t = np.clip(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2), 0, 1)
+    return np.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay))
+
+
 TARAMA_IRTIFA = 14.0   # rover'ın bulunduğu zemine göre (m)
 TARAMA_HIZ = 4.0
-SERIT_ARALIK = 10.0
+SERIT_ARALIK = 5.0     # kamera 23 m genişlik görür: komşu şeritler ~%78 örtüşür
+TARAMA_VARIS = 0.8     # şerit ucuna bu kadar yaklaşınca dönülür (m)
 BATARYA_ESIK = 30.0    # %
 
 DRON_SYSID, ROVER_SYSID = 1, 2

@@ -788,6 +788,12 @@
 <sensor name="derinlik" type="depth_camera"><update_rate>5</update_rate><topic>/dron/derinlik</topic><always_on>1</always_on>
 <camera><horizontal_fov>1.3963</horizontal_fov><image><width>160</width><height>120</height><format>R_FLOAT32</format></image>
 <clip><near>.1</near><far>45</far></clip></camera></sensor></link>
+<link name="seyir_kamera_link"><pose>.06 0 -.03 0 1.5707963 0</pose>
+<inertial><mass>.01</mass><inertia><ixx>.00001</ixx><iyy>.00001</iyy><izz>.00001</izz></inertia></inertial>
+<sensor name="seyir_kamera" type="camera"><update_rate>15</update_rate><topic>/dron/renkli_kamera</topic><always_on>1</always_on>
+<camera><horizontal_fov>1.4</horizontal_fov><image><width>640</width><height>480</height><format>R8G8B8</format></image>
+<clip><near>.05</near><far>300</far></clip></camera></sensor></link>
+<joint name="seyir_kamera_j" type="fixed"><parent>base_link</parent><child>seyir_kamera_link</child></joint>
 <joint name="kamera_j" type="fixed"><parent>base_link</parent><child>kamera_link</child></joint>
 <plugin name="ArduPilotPlugin"
       filename="ArduPilotPlugin">

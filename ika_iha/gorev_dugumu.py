@@ -40,6 +40,7 @@ class Gorev(Node):
         self.zemin = None
         self.deneme = 0
         self.son_h, self.son_hata = 99.0, 99.0
+        self.son_nokta = None
         self.kilitli = True
         self.iptal = False
         self.son_olaylar = []
@@ -98,8 +99,12 @@ class Gorev(Node):
             elif not self.kilitli:
                 self.mesaj = "Dron platformda kilitli değil, görev başlatılamaz"
             else:
-                self.sira, self.deneme, self.iptal = 0, 0, False
-                self.gec("HAZIRLIK")
+                self.noktalar, self.sira = serpantin(), 0
+                self.deneme, self.iptal, self.son_nokta = 0, False, None
+                if self.rover and not A.icerde(*self.rover[:2]):
+                    self.gec("YOL")
+                else:
+                    self.gec("HAZIRLIK")
         elif k.get("k") == "git" and self.durum in ("BEKLE", "TAMAM", "HATA"):
             if self.hedef is None or self.kapsama < 0.05:
                 self.mesaj = "Önce hedef ve harita gerekli"
@@ -116,7 +121,7 @@ class Gorev(Node):
             self.olay("Görev iptal edildi")
             if self.durum in ("TARAMA", "KALKIS"):
                 self.gec("DONUS")
-            elif self.durum in ("ROVER_GIDIYOR", "HAZIRLIK", "SARJ"):
+            elif self.durum in ("YOL", "ROVER_GIDIYOR", "HAZIRLIK", "SARJ"):
                 self.gec("BEKLE")
 
     # ---- yardımcı ----
@@ -140,10 +145,10 @@ class Gorev(Node):
         d = self.d
         self.y_durum.publish(String(data=json.dumps({
             "durum": self.durum, "mesaj": self.mesaj, "hedef": self.hedef, "kapsama": self.kapsama,
-            "tarama": [self.sira, len(self.noktalar)], "kilitli": self.kilitli,
+            "tarama": [self.sira, len(self.noktalar)], "kilitli": self.kilitli, "tarama_yolu": [[round(v, 1) for v in q] for q in self.noktalar],
             "dron": {"x": d.x, "y": d.y, "z": d.z, "yon": d.yon, "mod": d.mod, "arm": d.arm,
                      "bat": d.batarya, "hazir": d.hazir},
-            "rover": self.rover, "rover_d": self.rover_d, "olaylar": self.son_olaylar})))
+            "yol": [A.BASLANGIC, A.GIRIS], "rover": self.rover, "rover_d": self.rover_d, "olaylar": self.son_olaylar})))
 
     def rover_durdu(self):
         return self.rover_d.get("durum") == "DURUYOR" and self.rover and self.rover[4] < 0.1
@@ -153,7 +158,7 @@ class Gorev(Node):
         self.y_harita.publish(Bool(data=self.durum == "TARAMA" and self.d.z is not None
                                    and self.zemin is not None and self.d.z - self.zemin > 6))
         f = getattr(self, "s_" + self.durum.lower())
-        if self.durum not in ("BEKLE", "TAMAM", "HATA", "HAZIRLIK", "SARJ", "ROVER_GIDIYOR") and not self.d.bagli:
+        if self.durum not in ("BEKLE", "TAMAM", "HATA", "YOL", "HAZIRLIK", "SARJ", "ROVER_GIDIYOR") and not self.d.bagli:
             self.mesaj = "Dron telemetrisi kesildi, bekleniyor"
             return
         f()
@@ -165,6 +170,19 @@ class Gorev(Node):
 
     def s_tamam(self):
         self.rover_emir("dur")
+
+    def s_yol(self):
+        """Rover yoldan araziye yürür; sınırı geçince durur, dron kendiliğinden kalkar."""
+        if self.rover and A.icerde(*self.rover[:2]):
+            self.rover_emir("dur")
+            self.olay("Araziye girildi, rover duruyor, dron kalkacak")
+            return self.gec("HAZIRLIK")
+        self.rover_emir("yol")
+        if self.rover:
+            kalan = max(0.0, max(abs(v) for v in self.rover[:2]) - (A.ALAN - A.GIRIS_PAY))
+            self.mesaj = f"Rover araziye gidiyor, girişe {kalan:.0f} m"
+        if self.gecen > 150:
+            self.hata("Rover 150 sn içinde araziye giremedi")
 
     def s_hazirlik(self):
         self.rover_emir("dur")
@@ -200,6 +218,7 @@ class Gorev(Node):
             self.d.kalkis(A.TARAMA_IRTIFA)
         if h > A.TARAMA_IRTIFA - 1.5:
             self.d.komut(M.MAV_CMD_DO_CHANGE_SPEED, 1, A.TARAMA_HIZ, -1)
+            self.son_nokta = None
             self.gec("TARAMA")
         elif self.gecen > 45:
             self.hata("Kalkış irtifasına çıkılamadı")
@@ -208,18 +227,26 @@ class Gorev(Node):
         self.rover_emir("dur" if ROVER_BEKLE or self.iptal else "kesif")
         if self.d.batarya is not None and self.d.batarya < A.BATARYA_ESIK:
             self.olay(f"Şarj %{self.d.batarya}, dönülüyor")
+            if 0 < self.sira < len(self.noktalar):      # dönünce şeride kaldığı yerden girsin
+                self.noktalar.insert(self.sira, (self.d.x, self.d.y))
             return self.gec("DONUS")
         if self.sira >= len(self.noktalar):
             return self.gec("DONUS")
         x, y = self.noktalar[self.sira]
         self.mesaj = f"Haritalanıyor: nokta {self.sira + 1}/{len(self.noktalar)}"
-        if math.dist((x, y), (self.d.x, self.d.y)) < 1.5:
+        if math.dist((x, y), (self.d.x, self.d.y)) < A.TARAMA_VARIS:
             self.sira += 1
             return
-        if not hasattr(self, "_git_t") or time.time() - self._git_t > 1.0:
-            self._git_t = time.time()
+        # Hedef bir kez verilir: her yinelemede otopilot hattı yeniden kurar, şerit eğrilir.
+        t = time.time()
+        durgun = math.hypot(self.d.vx, self.d.vy) < 0.3
+        if self.d.mod != "GUIDED" or self.son_nokta != (x, y) or (durgun and t - self._git_t > 2.5):
             if self.d.mod != "GUIDED":
+                if t - getattr(self, "_mod_t", 0) < 1:
+                    return
+                self._mod_t = t
                 self.d.mod_iste("GUIDED")
+            self._git_t, self.son_nokta = t, (x, y)
             self.d.git(x, y, self.zemin + A.TARAMA_IRTIFA)
 
     def s_donus(self):

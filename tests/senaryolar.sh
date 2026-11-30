@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Senaryoları sırayla koşar: batarya, bekleyen rover, ulaşılamaz hedef
 cd "$(dirname "$0")/.." || exit 1
+export GZ_IP=127.0.0.1 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 source /opt/ros/jazzy/setup.bash; export PYTHONPATH=$PWD:$PYTHONPATH
 kos() { echo "=== $1"; shift; local hx=$1 hy=$2; shift 2
   setsid ./baslat.sh --penceresiz --arayuzsuz "$@" > run/baslat.log 2>&1 & local p=$!; sleep 14
